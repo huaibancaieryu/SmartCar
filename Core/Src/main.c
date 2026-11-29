@@ -22,6 +22,7 @@
 #include "tim.h"
 #include "usart.h"
 #include "gpio.h"
+//#include "motor.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -35,7 +36,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define NOTRECEIVE 2000    // 2秒没收到任何字节,就自动停车
+#define NOTRECEIVE 4000    // 4秒没收到任何字节,就自动停车
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -94,15 +95,28 @@ void SetSpeedA(int16_t Speed)//有符号16位整数,所以SetSpeedA() 可以传�
 }
 
 //_1电机B，左后轮
+//void SetSpeedB(int16_t Speed)
+//{
+//    if(Speed >= 0) {
+//        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_SET);   // BIN1=H
+//        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_RESET); // BIN2=L
+//        __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_4, Speed);
+//    } else {
+//        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_RESET);
+//        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_SET);
+//        __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_4, -Speed);
+//    }
+//}
+
 void SetSpeedB(int16_t Speed)
 {
     if(Speed >= 0) {
-        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_SET);   // BIN1=H
-        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_RESET); // BIN2=L
+        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_RESET);   // BIN1=H
+        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_SET); // BIN2=L
         __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_4, Speed);
     } else {
-        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_RESET);
-        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_RESET);
         __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_4, -Speed);
     }
 }
@@ -153,16 +167,16 @@ void Advance_SlowSpeed(void) //慢速前进（停车微调、颠簸路段）
 {
     SetSpeedA(28);
     SetSpeedB(28);
-    SetSpeedC(28);
-    SetSpeedD(28);
+    SetSpeedC(30);
+    SetSpeedD(30);
 	
 	  carMoving = 1;
 }
 
 void Advance_MediumSpeed(void) //中速前进(平路)
 {
-    SetSpeedA(60);
-    SetSpeedB(60);
+    SetSpeedA(58);
+    SetSpeedB(58);
     SetSpeedC(60);
     SetSpeedD(60);
 	
@@ -171,8 +185,8 @@ void Advance_MediumSpeed(void) //中速前进(平路)
 
 void Advance_HighSpeed(void) //高速前进(平路)
 {
-    SetSpeedA(85);
-    SetSpeedB(85);
+    SetSpeedA(83);
+    SetSpeedB(83);
     SetSpeedC(85);
     SetSpeedD(85);
 	
@@ -181,8 +195,8 @@ void Advance_HighSpeed(void) //高速前进(平路)
 
 void Advance_FullSpeed(void) //全速前进（爬坡）
 {
-    SetSpeedA(99);
-    SetSpeedB(99);
+    SetSpeedA(97);
+    SetSpeedB(97);
     SetSpeedC(99);
     SetSpeedD(99);
 	
@@ -194,23 +208,23 @@ void Recoil_SlowSpeed(void) //慢速后退（停车微调）
 {
     SetSpeedA(-28);
     SetSpeedB(-28);
-    SetSpeedC(-28);
-    SetSpeedD(-28);
+    SetSpeedC(-30);
+    SetSpeedD(-30);
 	
 	  carMoving = 1;
 }
 
 
 
-void Left_differential(void) //向左转S弯//内侧（左前轮、左后轮）25，外侧40
-{
-    SetSpeedA(25);
-    SetSpeedB(25);
-    SetSpeedC(40);
-    SetSpeedD(40);
-	
-	  carMoving = 1;
-}
+//void Left_differential(void) //向左转S弯//内侧（左前轮、左后轮）25，外侧
+//{
+//    SetSpeedA(25);
+//    SetSpeedB(25);
+//    SetSpeedC(60);
+//    SetSpeedD(60);
+//	
+//	  carMoving = 1;
+//}
 
 void Left_InPlace(void) //原地左转（停车微调）
 {
@@ -226,21 +240,31 @@ void Left_Turn(void) //正常左转
 {
     SetSpeedA(30);
     SetSpeedB(30);
-    SetSpeedC(40);
-    SetSpeedD(40);
+    SetSpeedC(70);
+    SetSpeedD(70);
 	
 	  carMoving = 1;
 }
 
-void Right_differential(void) //向右转S弯//内侧25，外侧40
+void Recoil_Left(void) //后退同时左转
 {
-    SetSpeedA(40);
-    SetSpeedB(40);
-    SetSpeedC(25);
-    SetSpeedD(25);
+    SetSpeedA(-30);
+    SetSpeedB(-30);
+    SetSpeedC(-70);
+    SetSpeedD(-70);
 	
 	  carMoving = 1;
 }
+
+//void Right_differential(void) //向右转S弯//内侧25，外侧40
+//{
+//    SetSpeedA(60);
+//    SetSpeedB(60);
+//    SetSpeedC(25);
+//    SetSpeedD(25);
+//	
+//	  carMoving = 1;
+//}
 
 void Right_InPlace(void) //原地右转（停车微调）
 {
@@ -254,10 +278,20 @@ void Right_InPlace(void) //原地右转（停车微调）
 
 void Right_Turn(void) //正常右转
 {
-    SetSpeedA(40);
-    SetSpeedB(40);
+    SetSpeedA(70);
+    SetSpeedB(70);
     SetSpeedC(30);
     SetSpeedD(30);
+	
+	  carMoving = 1;
+}
+
+void Recoil_Right(void) //后退同时右转
+{
+    SetSpeedA(-70);
+    SetSpeedB(-70);
+    SetSpeedC(-30);
+    SetSpeedD(-30);
 	
 	  carMoving = 1;
 }
@@ -438,6 +472,7 @@ void SystemClock_Config(void)
 {
     if (huart->Instance == USART1)
     {
+			HAL_UART_Receive_IT(&huart1,&RxData,1);
 			
 			// 调试：把收到的原始字节发回手机APP，看看到底是什么值
 //        HAL_UART_Transmit(&huart1,&RxData,1,100);
@@ -452,25 +487,25 @@ void SystemClock_Config(void)
             case 0x01: Advance_SlowSpeed();break;
 					  case 0x02: Advance_MediumSpeed();break;
 					  case 0x03: Advance_HighSpeed();break;
-					  case 0x04: Advance_FullSpeed();break;
+					  case 0x04: Recoil_Left();break;
 					
             case 0x05: Stop();break;
 					
 					  case 0x06: Recoil_SlowSpeed();break;
 					
-					  case 0x07: Left_differential();break;
+					  case 0x07: Left_Turn();break;
 					  case 0x08: Left_InPlace();break;
-					  case 0x09: Left_Turn();break;
+//					  case 0x09: Recoil_Left();break;
 					  
-					  case 0x0A: Right_differential();break;
+					  case 0x0A: Right_Turn();break;
 					  case 0x0B: Right_InPlace();break;
-					  case 0x0C: Right_Turn();break;
+					  case 0x0C: Recoil_Right();break;
 					
             default:break;
         }
 
-        // 重新开启下一次接收（必须加！否则只能收一次）
-        HAL_UART_Receive_IT(&huart1,&RxData,1);
+//        // 重新开启下一次接收（必须加！否则只能收一次）
+//        HAL_UART_Receive_IT(&huart1,&RxData,1);
     }
 }
 /* USER CODE END 4 */
