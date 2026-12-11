@@ -36,7 +36,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define NOTRECEIVE 4000    // 4秒没收到任何字节,就自动停车
+#define NOTRECEIVE 4000    // 4秒没收到任何字节,就自动停车，防止蓝牙断连后车失控
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -49,7 +49,7 @@
 /* USER CODE BEGIN PV */
 //int8_t Speed=0;
 
-uint8_t RxData = 0x00;          // 接收缓冲区：存1个字节
+uint8_t RxData = 0x00;          // 接收缓冲区：存1个字节 蓝牙
 
 static volatile uint32_t lastCmdTick = 0;//上次命令时间戳
 static volatile uint8_t carMoving = 0;//小车运动状态：1（动），0（停）
@@ -63,6 +63,7 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
 
 //_1电机A，左前轮
 void SetSpeedA(int16_t Speed)//有符号16位整数,所以SetSpeedA() 可以传正数、负数
@@ -94,25 +95,13 @@ void SetSpeedA(int16_t Speed)//有符号16位整数,所以SetSpeedA() 可以传�
 	}
 }
 
-//_1电机B，左后轮
-//void SetSpeedB(int16_t Speed)
-//{
-//    if(Speed >= 0) {
-//        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_SET);   // BIN1=H
-//        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_RESET); // BIN2=L
-//        __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_4, Speed);
-//    } else {
-//        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_RESET);
-//        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_SET);
-//        __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_4, -Speed);
-//    }
-//}
 
+//_1电机B，左后轮
 void SetSpeedB(int16_t Speed)
 {
     if(Speed >= 0) {
-        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_RESET);   // BIN1=H
-        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_SET); // BIN2=L
+			HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_RESET); //特殊的轮子，因为装电机的朝向  
+        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_7, GPIO_PIN_SET); 
         __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_4, Speed);
     } else {
         HAL_GPIO_WritePin(GPIOA, GPIO_PIN_6, GPIO_PIN_SET);
@@ -163,6 +152,10 @@ void SetSpeedD(int16_t Speed)
     }
 }
 
+//
+//前面不改动
+
+//橡胶轮运动函数和俯视X型麦轮运动函数通用：
 void Advance_SlowSpeed(void) //慢速前进（停车微调、颠簸路段）
 {
     SetSpeedA(28);
@@ -215,18 +208,7 @@ void Recoil_SlowSpeed(void) //慢速后退（停车微调）
 }
 
 
-
-//void Left_differential(void) //向左转S弯//内侧（左前轮、左后轮）25，外侧
-//{
-//    SetSpeedA(25);
-//    SetSpeedB(25);
-//    SetSpeedC(60);
-//    SetSpeedD(60);
-//	
-//	  carMoving = 1;
-//}
-
-void Left_InPlace(void) //原地左转（停车微调）
+void Left_InPlace(void) //原地左转（停车微调）//橡胶轮和俯视X型麦轮都是一样的正负号：
 {
     SetSpeedA(-30);
     SetSpeedB(-30);
@@ -235,6 +217,7 @@ void Left_InPlace(void) //原地左转（停车微调）
 	
 	  carMoving = 1;
 }
+
 
 void Left_Turn(void) //正常左转
 {
@@ -246,25 +229,25 @@ void Left_Turn(void) //正常左转
 	  carMoving = 1;
 }
 
-void Recoil_Left(void) //后退同时左转
+//void Recoil_Left(void) //后退同时左转//橡胶轮独有参数大小不同
+//{
+//    SetSpeedA(-30);
+//    SetSpeedB(-30);
+//    SetSpeedC(-70);
+//    SetSpeedD(-70);
+//	
+//	  carMoving = 1;
+//}
+
+void Recoil_Left(void) //后退同时左转//俯视X型麦轮独有参数大小不同
 {
-    SetSpeedA(-30);
+    SetSpeedA(-70);
     SetSpeedB(-30);
-    SetSpeedC(-70);
+    SetSpeedC(-30);
     SetSpeedD(-70);
 	
 	  carMoving = 1;
 }
-
-//void Right_differential(void) //向右转S弯//内侧25，外侧40
-//{
-//    SetSpeedA(60);
-//    SetSpeedB(60);
-//    SetSpeedC(25);
-//    SetSpeedD(25);
-//	
-//	  carMoving = 1;
-//}
 
 void Right_InPlace(void) //原地右转（停车微调）
 {
@@ -286,11 +269,21 @@ void Right_Turn(void) //正常右转
 	  carMoving = 1;
 }
 
-void Recoil_Right(void) //后退同时右转
+//void Recoil_Right(void) //后退同时右转//橡胶轮独有参数大小不同
+//{
+//    SetSpeedA(-70);
+//    SetSpeedB(-70);
+//    SetSpeedC(-30);
+//    SetSpeedD(-30);
+//	
+//	  carMoving = 1;
+//}
+
+void Recoil_Right(void) //后退同时右转//俯视X型麦轮独有参数大小不同
 {
-    SetSpeedA(-70);
+    SetSpeedA(-30);
     SetSpeedB(-70);
-    SetSpeedC(-30);
+    SetSpeedC(-70);
     SetSpeedD(-30);
 	
 	  carMoving = 1;
@@ -305,6 +298,71 @@ void Stop(void) //小车停止
 	
 	  carMoving = 0;
 }
+
+
+void Left_Parallel(void) //左平移//俯视X型麦轮运动函数独有正负号：
+{
+    SetSpeedA(-30);
+    SetSpeedB(30);
+    SetSpeedC(30);
+    SetSpeedD(-30);
+	
+	  carMoving = 1;
+}
+
+//俯视X型麦轮独有运动函数：
+void Right_Parallel(void) //右平移
+{
+    SetSpeedA(30);
+    SetSpeedB(-30);
+    SetSpeedC(-30);
+    SetSpeedD(30);
+	
+	  carMoving = 1;
+}
+
+void UpperLeft_Parallel(void) //左上平移
+{
+    SetSpeedA(0);
+    SetSpeedB(30);
+    SetSpeedC(30);
+    SetSpeedD(0);
+	
+	  carMoving = 1;
+}
+
+void UpperRight_Parallel(void) //右上平移
+{
+    SetSpeedA(30);
+    SetSpeedB(0);
+    SetSpeedC(0);
+    SetSpeedD(30);
+	
+	  carMoving = 1;
+}
+
+void BottomLeft_Parallel(void) //左下平移
+{
+    SetSpeedA(-30);
+    SetSpeedB(0);
+    SetSpeedC(0);
+    SetSpeedD(-30);
+	
+	  carMoving = 1;
+}
+
+void BottomRight_Parallel(void) //右下平移
+{
+    SetSpeedA(0);
+    SetSpeedB(-30);
+    SetSpeedC(-30);
+    SetSpeedD(0);
+	
+	  carMoving = 1;
+}
+
+
+//
 
 /* USER CODE END 0 */
 
@@ -387,14 +445,6 @@ lastCmdTick = HAL_GetTick();//初始化，获取命令时间戳
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
-//	/*ģ���ʼ��*/
-//	OLED_Init();		//OLED��ʼ��
-//	OLED_Clear();
-//	OLED_ShowString(1, 1, "speed:");	//1��1����ʾ�ַ���speed��
-//	/*OLED��ʾ*/
-
-
-
 
   while (1)
   {
@@ -403,24 +453,7 @@ lastCmdTick = HAL_GetTick();//初始化，获取命令时间戳
     {
         Stop();
     }
-//	if(HAL_GPIO_ReadPin(GPIOB,GPIO_PIN_1) == GPIO_PIN_RESET)
-//	{
-//		//��������
-//		HAL_Delay(20);
-//		while(HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_1) == GPIO_PIN_RESET);
-//		HAL_Delay(20);
-//		Speed += 1;
-//		if (Speed > 2)
-//		{
-//			Speed = -2;
-//		}
-//	}
-		
-//	HAL_GPIO_TogglePin(GPIOC, GPIO_PIN_13);
-//  HAL_Delay(500);
-		
-//	HAL_Delay(100);
-//	OLED_ShowSignedNum(1, 7, Speed*50, 6);
+
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -480,7 +513,7 @@ void SystemClock_Config(void)
         // RxData 就是蓝牙发来的那个字节
         // 比如：0x01=前进, 0x02=后退, 0x03=左转...
         
-			  lastCmdTick = HAL_GetTick();//获取命令时间戳
+			  lastCmdTick = HAL_GetTick();//先获取命令时间戳，放在switch代码块前面，否则：只是按某个按钮一下，但没有那么快停车
 			
         switch (RxData)
         {
@@ -500,11 +533,20 @@ void SystemClock_Config(void)
 					  case 0x0A: Right_Turn();break;
 					  case 0x0B: Right_InPlace();break;
 					  case 0x0C: Recoil_Right();break;
+					  
+					  //麦轮
+					  case 0x0D: Left_Parallel();  break;
+            case 0x0E: Right_Parallel(); break;
 					
+					  case 0x0F: UpperLeft_Parallel();  break;
+            case 0x10: UpperRight_Parallel(); break;//16进制，超过16
+					  case 0x11: BottomLeft_Parallel();  break;
+            case 0x12: BottomRight_Parallel(); break;
+						
             default:break;
         }
 
-//        // 重新开启下一次接收（必须加！否则只能收一次）
+				//        // 重新开启下一次接收（必须加！否则只能收一次），放到最前面，防止就点一下按钮但小车不停车
 //        HAL_UART_Receive_IT(&huart1,&RxData,1);
     }
 }
