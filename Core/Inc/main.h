@@ -74,6 +74,9 @@ void Error_Handler(void);
 #define _2_PWMA_GPIO_Port GPIOB
 #define _2_PWMB_Pin GPIO_PIN_1
 #define _2_PWMB_GPIO_Port GPIOB
+/* [MG996] PA8 只接舵机信号线，舵机用外部 5V 供电，电源负极接小车 GND。 */
+#define MG996_PWM_Pin GPIO_PIN_8
+#define MG996_PWM_GPIO_Port GPIOA
 #define _2_AIN1_Pin GPIO_PIN_4
 #define _2_AIN1_GPIO_Port GPIOB
 #define _2_AIN2_Pin GPIO_PIN_5

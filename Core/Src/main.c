@@ -36,7 +36,17 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define NOTRECEIVE 4000    // 4秒没收到任何字节,就自动停车，防止蓝牙断连后车失控
+#define NOT_RECEIVE    4000  // [新改动] 4 秒没收到有效指令，车轮停车，夹爪停止连调。
+#define CLAW_HOLD_MS    400  // [新改动] 按住按钮 400 毫秒，舵机开始连调。
+#define CLAW_REPEAT_MS  100  // [新改动] 舵机连调时，每隔 100 毫秒调 1 度。
+
+/* [MG996] 夹爪试调角度，单位为度。装好连杆后，按实际开口大小修改下面三个数。
+   这里假设角度越大，夹爪越紧。
+	 到时候通过蓝牙不断发送 18、17 来观察是否角度越大，夹爪越紧。
+	 如果方向相反，就从 90 度往小的方向试夹。 */
+#define CLAW_OPEN_ANGLE     75   // 张开，放下方块
+#define CLAW_50MM_ANGLE    100   // 夹 50 mm 大方块
+#define CLAW_30MM_ANGLE    115   // 夹 30 mm 小方块
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -49,16 +59,24 @@
 /* USER CODE BEGIN PV */
 //int8_t Speed=0;
 
-uint8_t RxData = 0x00;          // 接收缓冲区：存1个字节 蓝牙
+uint8_t RxData = 0x00;          // 接收缓冲区：存1个字节。 蓝牙
 
-static volatile uint32_t lastCmdTick = 0;//上次命令时间戳
+static volatile uint32_t lastCmdTick = 0;//上次按钮命令时间戳
 static volatile uint8_t carMoving = 0;//小车运动状态：1（动），0（停）
+
+/* [MG996] 等待发给手机的微调角度。有效角度是 0 到 180 度，所以选择-1 表示没有待发数据。
+tim.c----static int16_t servoTargetAngle = 90;它负责记住舵机当前设定的目标角度。
+*/
+static volatile int16_t pendingAngle = -1; // [新改动] 主循环和串口中断都要读写待发送的角度，-1 表示没有待发角度。
+static volatile int8_t clawDir = 0;        // [新改动] 夹爪状态，对应carMoving小车运动状态。1 表示连续加，-1 表示连续减，0 表示保持当前角度。
+static volatile uint32_t clawStepTick = 0; // [新改动] 上次调了 1 度的时刻，只用来算下一步，不会延长蓝牙断连保护超时。
+static volatile uint32_t clawWaitMs = 0;   // [新改动] 从上一步算起，要等多少毫秒才可以再调 1 度。
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 /* USER CODE BEGIN PFP */
-
+static void SendClawAngle(void); // [新改动] 先告诉编译器，后面有一个把目标角度发给手机的函数。
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -152,8 +170,6 @@ void SetSpeedD(int16_t Speed)
     }
 }
 
-//
-//前面不改动
 
 //橡胶轮运动函数和俯视X型麦轮运动函数通用：
 void Advance_SlowSpeed(void) //慢速前进（停车微调、颠簸路段）
@@ -361,8 +377,37 @@ void BottomRight_Parallel(void) //右下平移
 	  carMoving = 1;
 }
 
+static void ClawStep(int8_t dir, uint32_t waitMs) { // [新改动] dir 决定舵机加还是减角度，1 是加，-1 是减。waitMs 表示下一步要等多久。
+    clawDir = dir;                                 // [新改动] 记住方向，1 是加，-1 是减。
+    clawStepTick = HAL_GetTick();                  // [新改动] 记住这次调角度的时间。
+    clawWaitMs = waitMs;                           // [新改动] 第一步后等 400 毫秒，之后每步等 100 毫秒。
+	pendingAngle = Servo_AdjustAngle(dir);         // [新改动] 舵机调 1 度，记下新的目标角度。
+    if (pendingAngle == 0 || pendingAngle == 180)  // [新改动] 到达程序允许的最小或最大角度时，
+			clawDir = 0;                               // [新改动] 舵机停止连调。
+    SendClawAngle();                               // [新改动] 把目标角度发给手机。
+}                                                  // [新改动] 本次只调 1 度。
+//记住舵机的转动方向（加角度还是减角度）
+//          ↓
+//记住本次调节角度的时间
+//          ↓
+//记住下一次调节需要等待多久
+//          ↓
+//舵机增加1度或者减少1度
+//          ↓
+//记住调节后的目标角度
+//          ↓
+//是否已经达到0度或者180度？
+//       /           \
+//      是            否
+//      ↓             ↓
+//停止连续调节    保持转动方向
+//      ↓             ↓
+//      └──────┬──────┘
+//             ↓
+//    将目标角度发送给手机
+//             ↓
+//          函数结束
 
-//
 
 /* USER CODE END 0 */
 
@@ -373,7 +418,7 @@ void BottomRight_Parallel(void) //右下平移
 int main(void)
 {
   /* USER CODE BEGIN 1 */
-
+  uint32_t now = 0; // [新改动] 主循环用这个变量记住当前时间，单位是毫秒。
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -382,7 +427,7 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
-lastCmdTick = HAL_GetTick();//初始化，获取命令时间戳
+lastCmdTick = HAL_GetTick();//初始化，获取按钮命令时间戳
   /* USER CODE END Init */
 
   /* Configure the system clock */
@@ -397,6 +442,7 @@ lastCmdTick = HAL_GetTick();//初始化，获取命令时间戳
   MX_TIM2_Init();
   MX_TIM3_Init();
   MX_USART1_UART_Init();
+  MX_TIM1_Init();  // [MG996] 配置夹爪专用的 50 Hz 定时器。
   /* USER CODE BEGIN 2 */
 	// 上电后，先让两个电机速度为0
 // 刚开机先别乱动，保证安全
@@ -435,6 +481,23 @@ lastCmdTick = HAL_GetTick();//初始化，获取命令时间戳
 	HAL_TIM_PWM_Start(&htim3,TIM_CHANNEL_3);// PWMA
 	HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_4);// PWMB
 
+  /* 启动 TIM1 通道1 的PWM输出,只写(HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1);也可以。
+	[MG996] TIM1 的初始脉宽是 1500 微秒，上电先回到 90 度。
+     PWM 只启动一次，之后定时器会自动重复输出，停车时也能保持夹爪角度。 
+		 尝试启动舵机PWM
+        ↓
+    是否启动成功？
+       /       \
+     成功       失败
+      ↓          ↓
+继续执行程序   Error_Handler()
+                 ↓
+              停在死循环
+							*/
+  if (HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1) != HAL_OK)
+  {
+    Error_Handler();
+  }
 
 	//开启接收中断
 	HAL_UART_Receive_IT(&huart1, &RxData, 1);
@@ -448,11 +511,29 @@ lastCmdTick = HAL_GetTick();//初始化，获取命令时间戳
 
   while (1)
   {
-		// 失控保护，防止蓝牙断连后小车仍在运动
-    if (carMoving && (HAL_GetTick() - lastCmdTick > NOTRECEIVE))
-    {
-        Stop();
-    }
+    if (HAL_GetTick() != now) {                    // [新改动] 每过 1 毫秒检查一次。之前uint32_t now = 0;
+        HAL_NVIC_DisableIRQ(USART1_IRQn);          // [新改动] 暂停串口中断，避免 串口接收中断和主循环同时改角度。
+        now = HAL_GetTick();                       // [新改动] 读现在的时间，单位是毫秒。之前uint32_t now = 0;
+
+        if (now - lastCmdTick >= NOT_RECEIVE) {    // [新改动] 先看手机是否已满 4 秒没发来有效指令。
+            if (carMoving) Stop();                 // [新改动] 车轮还在转就停车。
+            clawDir = 0;                           // [新改动] 不管车轮动没动，夹爪都停止连调。
+        } else if (clawDir != 0 && now - clawStepTick >= clawWaitMs) { // [新改动] 没超时、没松手，也等够了时间。
+            ClawStep(clawDir, CLAW_REPEAT_MS);     // [新改动] 再调 1 度，下一步等 100 毫秒。
+        }                                          // [新改动] 这次最多调 1 度。
+        HAL_NVIC_EnableIRQ(USART1_IRQn);           // [新改动] 恢复串口中断，继续收发蓝牙数据。
+    }                                              // [新改动] 回到主循环，不用停下来等。
+//		4秒没收到有效蓝牙指令？
+//          ↓
+//    对 → 车轮停车，舵机停止连调
+//          ↓
+//    错
+//          ↓
+//    是否还按着加1度或减1度按钮？
+//          ↓
+//    是否已经等够时间？
+//          ↓
+//    是 → 舵机再调1度
 
     /* USER CODE END WHILE */
 
@@ -500,20 +581,69 @@ void SystemClock_Config(void)
 }
 
 /* USER CODE BEGIN 4 */
+/* [MG996] 把目标角度发给手机，例如 Angle=91。舵机本身没有回传实测角度。 */
+static void SendClawAngle(void)
+//负责把舵机的目标角度通过HC05蓝牙发送给你的手机，你就知道目前已经调到多少度了
+//它可以直接读取前面定义的pendingAngle
+{
+    static char text[16]; 
+/* 串口HAL_UART_Transmit_IT(...)在SendClawAngle函数结束后还要读这段文字，所以用 static 保留char text[16]
+	数组位置	存放内容
+text[0]	'A'
+text[1]	'n'
+text[2]	'g'
+text[3]	'l'
+text[4]	'e'
+text[5]	'='
+text[6]	'9'
+text[7]	'1'
+text[8]	'\r' 回车
+text[9]	'\n' 换行
+text[10]	'\0' 字符串结束标志*/
+    int length;//保存这次需要发送的字节数量。因为串口发送函数需要知道：从哪里开始发送，一共发送多少个字节
+
+    /* [MG996] 上一条还没发完就先返回，避免改坏正在发送的文字。
+       连续按键时，每次微调都生效，串口空闲后再发最新的角度。 */
+    if (pendingAngle < 0 || huart1.gState != HAL_UART_STATE_READY)
+			//检查：现在有没有角度需要发送？现在串口能不能发送？||或
+/*		gState 负责记录串口的一般状态和发送状态。
+HAL_UART_STATE_READY	已经准备好，可以启动发送
+HAL_UART_STATE_BUSY_TX	正在发送数据
+HAL_UART_STATE_RESET	尚未初始化或已复位*/
+    {
+        return;//退出函数
+    }
+
+    length = snprintf(text, sizeof(text), "Angle=%d\r\n", pendingAngle);//把数字形式的角度转换成手机能够直接看懂的文字，并存入数组。
+    // [MG996] 用中断发送，不在这里等手机收完，车轮仍能及时响应指令。
+    if (HAL_UART_Transmit_IT(&huart1, (uint8_t *)text, (uint16_t)length) == HAL_OK)//使用串口中断发送数据,从 text 数组开头开始，一共发送 10 个字节
+    {
+        pendingAngle = -1;//发送数据成功后执行pendingAngle = -1，表示现在没有新的角度需要发送
+    }
+}
+
+/* [MG996] 使用串口中断发送数据后，HAL 自动调用这里，检查有没有新的角度要发。 */
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
+{
+    if (huart->Instance == USART1)
+    {
+        SendClawAngle();
+    }
+}
+
 //接收完成回调（每收到1个字节，HAL自动调用这里）
 	void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
     if (huart->Instance == USART1)
     {
-			HAL_UART_Receive_IT(&huart1,&RxData,1);
+			HAL_UART_Receive_IT(&huart1,&RxData,1);// 重新开启下一次接收（必须加！否则只能收一次），放到最前面，防止就点一下按钮但小车不停车
 			
 			// 调试：把收到的原始字节发回手机APP，看看到底是什么值
 //        HAL_UART_Transmit(&huart1,&RxData,1,100);
 			
-        // RxData 就是蓝牙发来的那个字节
-        // 比如：0x01=前进, 0x02=后退, 0x03=左转...
-        
-			  lastCmdTick = HAL_GetTick();//先获取命令时间戳，放在switch代码块前面，否则：只是按某个按钮一下，但没有那么快停车
+        lastCmdTick = HAL_GetTick();            // [新改动] 收到有效按钮命令，车轮和夹爪都从现在重新计时。
+//        if (RxData != 0x17 && RxData != 0x18)   // [新改动] 只要换成其他操作，例如松手发 05，
+//            clawDir = 0;                        // [新改动] 就停止连续加减，保持当前角度。
 			
         switch (RxData)
         {
@@ -522,7 +652,7 @@ void SystemClock_Config(void)
 					  case 0x03: Advance_HighSpeed();break;
 					  case 0x04: Recoil_Left();break;
 					
-            case 0x05: Stop();break;
+            case 0x05: Stop(); break; // [新改动] 松手时上面已经停止夹爪连调，这里立刻停车，不等 4 秒。
 					
 					  case 0x06: Recoil_SlowSpeed();break;
 					
@@ -542,12 +672,42 @@ void SystemClock_Config(void)
             case 0x10: UpperRight_Parallel(); break;//16进制，超过16
 					  case 0x11: BottomLeft_Parallel();  break;
             case 0x12: BottomRight_Parallel(); break;
+						//break：退出当前 switch
 						
-            default:break;
-        }
+            // [新改动] 手机用 HEX 发送，关闭自动换行。下面的夹爪指令也已经更新了上面的收信时间。
+            case 0x13: Servo_SetAngle(CLAW_OPEN_ANGLE);  return; // 张开，放下方块
+            case 0x14: Servo_SetAngle(CLAW_50MM_ANGLE); return; // 夹大方块
+            case 0x15: Servo_SetAngle(CLAW_30MM_ANGLE); return; // 夹小方块
+            case 0x16: Servo_SetAngle(90);               return; // 回中，安装舵盘时用
 
-				//        // 重新开启下一次接收（必须加！否则只能收一次），放到最前面，防止就点一下按钮但小车不停车
-//        HAL_UART_Receive_IT(&huart1,&RxData,1);
+            case 0x17:                          // [新改动] 按下加 1 度按钮。
+                if (clawDir == 1) return;       // [新改动] 已经在加，手机连发时不重复走第一步。
+                ClawStep(1, CLAW_HOLD_MS);     // [新改动] 现在加 1 度，再等 400 毫秒。static void ClawStep(int8_t dir, uint32_t waitMs)
+                return;                         // [新改动] 后面交给主循环，随时可以松手。
+//STM32收到手机发送的17
+//          ↓
+//现在是否已经处于连续加1度的状态？
+//       /           \
+//      是            否
+//      ↓             ↓
+//直接退出回调    立即增加1度
+//                    ↓
+//              记住方向是加
+//                    ↓
+//              下次等待400毫秒
+//                    ↓
+//              向手机发送角度
+//                    ↓
+//                退出回调，后面交给主循环：每隔100毫秒调1度
+
+            case 0x18:                          // [新改动] 按下减 1 度。
+                if (clawDir == -1) return;      // [新改动] 已经在减，手机连发时不重复走第一步。
+                ClawStep(-1, CLAW_HOLD_MS);    // [新改动] 先减 1 度，再等 400 毫秒。
+                return;                         // [新改动] 后面交给主循环，随时可以松手。
+
+            default: return; // 未知指令直接忽略
+						//return：直接结束当前函数，不继续执行 switch 后面的代码
+        }
     }
 }
 /* USER CODE END 4 */

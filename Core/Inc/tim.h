@@ -31,6 +31,7 @@ extern "C" {
 
 /* USER CODE END Includes */
 
+extern TIM_HandleTypeDef htim1;  /* [MG996] 用 htim1 操作夹爪的定时器。 */
 extern TIM_HandleTypeDef htim2;
 extern TIM_HandleTypeDef htim3;
 
@@ -38,12 +39,19 @@ extern TIM_HandleTypeDef htim3;
 
 /* USER CODE END Private defines */
 
+void MX_TIM1_Init(void);  /* [MG996] 配置 TIM1 和 PA8。 */
 void MX_TIM2_Init(void);
 void MX_TIM3_Init(void);
 
 void HAL_TIM_MspPostInit(TIM_HandleTypeDef *htim);
 
 /* USER CODE BEGIN Prototypes */
+
+/* [MG996] 传入 0 到 180 之间的角度，例如 Servo_SetAngle(90) 让舵机回中。 */
+void Servo_SetAngle(int16_t angle);
+
+/* [MG996] 传入 1 增加一度，传入 -1 减少一度，返回调整后的目标角度。 */
+int16_t Servo_AdjustAngle(int8_t step);
 
 /* USER CODE END Prototypes */
 
